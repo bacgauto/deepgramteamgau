@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deepgram Live STT (Debug Mode)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #0f172a;
+            color: #e2e8f0;
+        }
+        .recording-pulse { animation: pulse-red 2s infinite; }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        .mic-bar { transition: width 0.1s ease; }
+    </style>
+</head>
+<body class="h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="w-full max-w-4xl bg-slate-800 rounded-xl shadow-2xl overflow-hidden border border-slate-700 flex flex-col h-[90vh]">
+        
+        <!-- Header -->
+        <div class="bg-slate-900 p-4 border-b border-slate-700 flex justify-between items-center shrink-0">
+            <h1 class="text-lg font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-bug text-yellow-400"></i>
+                Deepgram Debugger <span class="text-xs text-slate-500 font-normal">(v3.0)</span>
+            </h1>
+            <div id="status" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-700 text-slate-400 uppercase tracking-wider">
+                Sẵn sàng
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="p-4 bg-slate-800 border-b border-slate-700 shrink-0 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div class="md:col-span-6">
+                <label class="block text-xs font-medium text-slate-400 mb-1">Deepgram API Key</label>
+                <div class="relative">
+                    <input type="password" id="apiKey" 
+                        class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-500 transition-all"
+                        placeholder="Nhập key..."
+                    >
+                    <button onclick="toggleVisibility()" class="absolute right-3 top-2 text-slate-500 hover:text-white">
+                        <i class="fa-solid fa-eye" id="eyeIcon"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="md:col-span-3">
+                <label class="block text-xs font-medium text-slate-400 mb-1">Ngôn ngữ</label>
+                <select id="language" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm text-white">
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">Tiếng Anh</option>
+                </select>
+            </div>
+            <div class="md:col-span-3 flex gap-2">
+                <button id="startBtn" onclick="startRecording()" 
+                    class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2 px-4 rounded text-sm transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-play"></i> Bắt đầu
+                </button>
+                <button id="stopBtn" onclick="stopRecording()" disabled
+                    class="w-12 bg-red-600 hover:bg-red-500 text-white font-bold py-2 px-2 rounded text-sm transition-all opacity-50 cursor-not-allowed flex items-center justify-center">
+                    <i class="fa-solid fa-stop"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Transcript Area -->
+        <div id="transcriptContainer" class="flex-grow bg-slate-950 p-6 overflow-y-auto relative scroll-smooth flex flex-col border-b border-slate-800">
+            <div id="transcriptContent" class="space-y-4 flex-grow">
+                <p class="text-slate-600 italic text-center mt-10">
+                    Kết quả sẽ hiện ở đây.<br>
+                    Theo dõi bảng "Nhật ký hệ thống" bên dưới để xem Server trả về gì.
+                </p>
+            </div>
+            
+            <!-- Interim Display -->
+            <div id="interimDisplay" class="hidden mt-4 p-3 bg-cyan-900/30 border border-cyan-500/30 rounded-lg text-cyan-200 text-center text-lg animate-pulse">
+                <span id="interimText">...</span>
+            </div>
+        </div>
+
+        <!-- System Logs (Debug Area) -->
+        <div class="h-32 bg-black shrink-0 flex flex-col font-mono text-[10px] p-2 overflow-hidden border-t border-slate-700">
+            <div class="flex justify-between text-slate-500 mb-1 border-b border-slate-800 pb-1">
+                <span class="font-bold">NHẬT KÝ HỆ THỐNG (LOGS)</span>
+                <button onclick="clearLogs()" class="hover:text-white">Xóa Log</button>
+            </div>
+            <div id="logContainer" class="flex-grow overflow-y-auto text-slate-400 space-y-1 pr-1">
+                <!-- Logs will appear here -->
+                <div class="text-slate-600">Waiting for user action...</div>
+            </div>
+        </div>
+
+        <!-- Mic Visualizer -->
+        <div class="bg-slate-900 h-6 shrink-0 relative overflow-hidden">
+            <div class="absolute inset-0 flex items-center justify-center z-10">
+                 <span class="text-[9px] text-slate-500 font-mono uppercase tracking-widest">Mic Signal</span>
+            </div>
+            <div id="micLevelBar" class="mic-bar h-full bg-gradient-to-r from-green-500/20 via-cyan-500/40 to-blue-500/20 w-0 mx-auto rounded-full"></div>
+        </div>
+    </div>
+
+    <script>
+        let mediaRecorder;
+        let socket;
+        let audioContext;
+        let analyser;
+        let microphone;
+        let javascriptNode;
+        let msgCount = 0;
+
+        const statusDiv = document.getElementById('status');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const transcriptContent = document.getElementById('transcriptContent');
+        const transcriptContainer = document.getElementById('transcriptContainer');
+        const interimDisplay = document.getElementById('interimDisplay');
+        const interimTextSpan = document.getElementById('interimText');
+        const micLevelBar = document.getElementById('micLevelBar');
+        const logContainer = document.getElementById('logContainer');
+
+        function toggleVisibility() {
+            const input = document.getElementById('apiKey');
+            const icon = document.getElementById('eyeIcon');
+            input.type = input.type === "password" ? "text" : "password";
+            icon.classList.toggle('fa-eye');
+            icon.classList.toggle('fa-eye-slash');
+        }
+
+        function addLog(msg, type = 'info') {
+            const div = document.createElement('div');
+            const time = new Date().toISOString().split('T')[1].split('.')[0];
+            
+            let colorClass = "text-slate-400";
+            if (type === 'error') colorClass = "text-red-400";
+            if (type === 'success') colorClass = "text-green-400";
+            if (type === 'rx') colorClass = "text-yellow-400"; // Receive data
+            
+            div.className = `${colorClass} break-all hover:bg-slate-900`;
+            div.innerHTML = `<span class="text-slate-600 mr-2">[${time}]</span>${msg}`;
+            
+            logContainer.appendChild(div);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        function clearLogs() {
+            logContainer.innerHTML = '';
+        }
+
+        async function startRecording() {
+            const apiKey = document.getElementById('apiKey').value.trim();
+            const language = document.getElementById('language').value;
+            // Model: nova-2 for best results
+            const model = "nova-2"; 
+
+            if (!apiKey) {
+                alert("Vui lòng nhập API Key!");
+                return;
+            }
+
+            try {
+                addLog("Yêu cầu quyền truy cập Micro...", "info");
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                setupMicVisualizer(stream);
+                addLog("Micro đã kết nối.", "success");
+
+                // URL Construction: smart_format=true, no utterance_end_ms to prevent early cuts
+                const socketUrl = `wss://api.deepgram.com/v1/listen?model=${model}&language=${language}&smart_format=true&interim_results=true`;
+                
+                addLog(`Đang kết nối WebSocket tới: ${model}/${language}...`, "info");
+                socket = new WebSocket(socketUrl, ['token', apiKey]);
+
+                statusDiv.innerText = "Đang kết nối...";
+                statusDiv.className = "text-xs font-bold px-3 py-1 rounded-full bg-yellow-600 text-white uppercase tracking-wider";
+
+                socket.onopen = () => {
+                    addLog("WebSocket đã mở (Connected). Bắt đầu gửi dữ liệu âm thanh.", "success");
+                    statusDiv.innerText = "Đang ghi âm";
+                    statusDiv.className = "text-xs font-bold px-3 py-1 rounded-full bg-green-600 text-white uppercase tracking-wider recording-pulse";
+                    
+                    startBtn.disabled = true;
+                    startBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                    stopBtn.disabled = false;
+                    stopBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                    
+                    if (transcriptContent.innerHTML.includes("Kết quả sẽ hiện")) {
+                        transcriptContent.innerHTML = "";
+                    }
+
+                    // Send audio every 250ms
+                    mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+                    mediaRecorder.addEventListener('dataavailable', event => {
+                        if (event.data.size > 0 && socket.readyState === 1) {
+                            socket.send(event.data);
+                        }
+                    });
+                    mediaRecorder.start(250);
+                };
+
+                socket.onmessage = (message) => {
+                    msgCount++;
+                    const received = JSON.parse(message.data);
+                    
+                    // Log raw response type periodically or on specific events
+                    if (received.type === "Metadata") {
+                        addLog(`Rx Metadata: request_id=${received.request_id}`, "info");
+                    } 
+                    else if (received.channel && received.channel.alternatives[0]) {
+                        const transcript = received.channel.alternatives[0].transcript;
+                        const isFinal = received.is_final;
+                        
+                        // Quan trọng: Log ra nếu có text, kể cả rỗng
+                        if (transcript.length > 0) {
+                             addLog(`Rx Text: "${transcript}" (Final: ${isFinal})`, "rx");
+                        } else if (isFinal) {
+                             addLog(`Rx Final nhưng RỖNG (Silence detect?)`, "info");
+                        }
+
+                        if (transcript.length > 0) {
+                            if (isFinal) {
+                                addFinalChunk(transcript);
+                                hideInterim();
+                            } else {
+                                showInterim(transcript);
+                            }
+                        }
+                    } else {
+                        // Log unknown packet
+                        addLog(`Rx Unknown Packet: ${JSON.stringify(received).substring(0, 50)}...`, "info");
+                    }
+                };
+
+                socket.onclose = (event) => {
+                    addLog(`WebSocket đóng: Code ${event.code}`, "error");
+                    console.log("Connection Closed", event);
+                    resetUI();
+                };
+
+                socket.onerror = (error) => {
+                    addLog("Lỗi WebSocket. Kiểm tra Console F12.", "error");
+                    console.error("WebSocket Error", error);
+                    alert("Lỗi kết nối. Vui lòng kiểm tra lại Key.");
+                };
+
+            } catch (error) {
+                addLog(`Lỗi Micro/Hệ thống: ${error.message}`, "error");
+                console.error("Setup Error", error);
+                alert("Lỗi: " + error.message);
+            }
+        }
+
+        function setupMicVisualizer(stream) {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            microphone = audioContext.createMediaStreamSource(stream);
+            analyser = audioContext.createAnalyser();
+            analyser.smoothingTimeConstant = 0.8;
+            analyser.fftSize = 1024;
+            microphone.connect(analyser);
+
+            javascriptNode = audioContext.createScriptProcessor(2048, 1, 1);
+            analyser.connect(javascriptNode);
+            javascriptNode.connect(audioContext.destination);
+
+            javascriptNode.onaudioprocess = function() {
+                var array = new Uint8Array(analyser.frequencyBinCount);
+                analyser.getByteFrequencyData(array);
+                var values = 0;
+                var length = array.length;
+                for (var i = 0; i < length; i++) {
+                    values += array[i];
+                }
+                var average = values / length;
+                micLevelBar.style.width = Math.min(100, average * 2) + "%";
+            }
+        }
+
+        function addFinalChunk(text) {
+            const div = document.createElement('div');
+            div.className = "bg-slate-800 p-4 rounded-lg border border-slate-700 animate-fade-in";
+            
+            const now = new Date();
+            const timeString = now.toLocaleTimeString([], { hour12: false });
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="text-[10px] font-mono text-slate-500">${timeString}</span>
+                    <i class="fa-solid fa-check text-[10px] text-green-500"></i>
+                </div>
+                <p class="text-slate-200 text-lg">${text}</p>
+            `;
+            
+            transcriptContent.appendChild(div);
+            transcriptContainer.scrollTop = transcriptContainer.scrollHeight;
+        }
+
+        function showInterim(text) {
+            interimDisplay.classList.remove('hidden');
+            interimTextSpan.innerText = text;
+            transcriptContainer.scrollTop = transcriptContainer.scrollHeight;
+        }
+
+        function hideInterim() {
+            interimDisplay.classList.add('hidden');
+            interimTextSpan.innerText = "";
+        }
+
+        function stopRecording() {
+            addLog("Đang dừng ghi âm...", "info");
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
+            }
+            if (socket && socket.readyState === 1) {
+                socket.send(JSON.stringify({ type: 'CloseStream' }));
+                socket.close();
+            }
+            if (javascriptNode) {
+                javascriptNode.disconnect();
+                analyser.disconnect();
+                microphone.disconnect();
+                javascriptNode.onaudioprocess = null;
+            }
+             micLevelBar.style.width = "0%";
+        }
+
+        function resetUI() {
+            statusDiv.innerText = "Đã ngắt";
+            statusDiv.className = "text-xs font-bold px-3 py-1 rounded-full bg-slate-700 text-slate-400 uppercase tracking-wider";
+            startBtn.disabled = false;
+            startBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            stopBtn.disabled = true;
+            stopBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            hideInterim();
+        }
+
+        function clearLogs() {
+            logContainer.innerHTML = '<div class="text-slate-600">Logs cleared.</div>';
+        }
+    </script>
+</body>
+</html>
